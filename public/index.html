@@ -1,0 +1,209 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <title>Library Manager</title>
+  <script src="https://code.jquery.com/jquery-3.6.0.min.js"></script>
+  <style>
+    body { font-family: Arial, sans-serif; padding: 20px }
+    table { width: 100%; border-collapse: collapse; margin-top: 12px }
+    th, td { padding: 8px; border: 1px solid #ddd; text-align: left }
+    .loading { display: none; margin-top: 10px }
+    #bookForm { border: 1px solid #ddd; padding: 12px; width: 320px; background:#fafafa }
+    #pagination { margin-top: 12px }
+    button { margin-right: 6px }
+  </style>
+</head>
+<body>
+  <h1>Library Manager</h1>
+
+  <div>
+    <input id="search" placeholder="Kërko sipas titullit/autorit">
+    <select id="filterStatus">
+      <option value="">Të gjithë</option>
+      <option value="Disponueshëm">Disponueshëm</option>
+      <option value="I huazuar">I huazuar</option>
+    </select>
+    <button id="btnSearch">Kërko</button>
+    <button id="btnNew">Shto Libër</button>
+  </div>
+
+  <div class="loading">Loading...</div>
+
+  <table id="booksTable">
+    <thead>
+      <tr><th>Title</th><th>Author</th><th>Year</th><th>Status</th><th>Veprime</th></tr>
+    </thead>
+    <tbody></tbody>
+  </table>
+
+  <div id="pagination"></div>
+
+  <!-- Modal/form -->
+  <div id="bookForm" style="display:none; margin-top:20px">
+    <h3 id="formTitle">Shto libër</h3>
+    <input id="bookId" type="hidden">
+    <div><input id="title" placeholder="Titulli" style="width:300px"></div>
+    <div><input id="author" placeholder="Autori" style="width:300px; margin-top:6px"></div>
+    <div><input id="year" placeholder="Viti" style="width:300px; margin-top:6px"></div>
+    <div style="margin-top:6px">
+      <select id="status" style="width:308px">
+        <option value="Disponueshëm">Disponueshëm</option>
+        <option value="I huazuar">I huazuar</option>
+      </select>
+    </div>
+    <div style="margin-top:10px">
+      <button id="saveBook">Ruaj</button>
+      <button id="cancel">Anulo</button>
+    </div>
+  </div>
+
+<script>
+const API_BASE = '/api/books'; // sigurohu që json-server po vrapon në port 3000
+const PER_PAGE = 10;
+
+function showLoading(on) {
+  if (on) $('.loading').show(); else $('.loading').hide();
+}
+function logError(xhr, textStatus, errorThrown) {
+  console.error('AJAX ERROR:', textStatus, errorThrown);
+  try { console.error('responseText:', xhr.responseText); } catch(e) {}
+  alert('Gabim gjatë kërkesës: ' + textStatus);
+}
+function escapeHtml(text) {
+  if (text == null) return '';
+  return String(text).replace(/[&<>"'`]/g, s => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;','`':'&#96;'}[s]));
+}
+
+function renderTable(books) {
+  const tbody = $('#booksTable tbody');
+  if (!Array.isArray(books) || books.length === 0) {
+    tbody.html('<tr><td colspan="5">Nuk ka libra</td></tr>');
+    return;
+  }
+  const rows = books.map(b => `
+    <tr>
+      <td>${escapeHtml(b.title)}</td>
+      <td>${escapeHtml(b.author)}</td>
+      <td>${b.year ?? ''}</td>
+      <td>${escapeHtml(b.status ?? '')}</td>
+      <td>
+        <button class="edit" data-id="${b.id}">Edit</button>
+        <button class="delete" data-id="${b.id}">Delete</button>
+      </td>
+    </tr>`);
+  tbody.html(rows.join(''));
+}
+
+function renderPagination(currentPage, totalItems) {
+  const totalPages = Math.max(1, Math.ceil(totalItems / PER_PAGE));
+  let html = `Faqja ${currentPage} / ${totalPages} &nbsp; `;
+  if (currentPage > 1) html += `<button id="prevPage"><< Prev</button>`;
+  if (currentPage < totalPages) html += `<button id="nextPage">Next >></button>`;
+  $('#pagination').html(html);
+
+  $('#prevPage').click(() => loadBooks(currentPage - 1));
+  $('#nextPage').click(() => loadBooks(currentPage + 1));
+}
+
+function loadBooks(page = 1) {
+  const q = $('#search').val().trim();
+  const status = $('#filterStatus').val();
+  showLoading(true);
+
+  // json-server uses _page, _limit and q (full-text); passing status for filtering
+  const params = { _page: page, _limit: PER_PAGE };
+  if (q) params.q = q;
+  if (status) params.status = status;
+
+  $.ajax({
+    url: API_BASE,
+    data: params,
+    method: 'GET',
+    dataType: 'json',
+    timeout: 8000
+  }).done(function(res, textStatus, xhr) {
+    // res is an array; total count is in header 'x-total-count'
+    const totalStr = xhr.getResponseHeader('x-total-count');
+    const total = totalStr ? Number(totalStr) : res.length;
+    console.log('Loaded', res.length, 'items — total:', total);
+    renderTable(res);
+    renderPagination(page, total);
+  }).fail(logError).always(()=> showLoading(false));
+}
+
+$(document).ready(function(){
+  loadBooks();
+
+  $('#btnSearch').click(()=> loadBooks(1));
+  $('#btnNew').click(()=> {
+    $('#bookForm').show();
+    $('#formTitle').text('Shto libër');
+    $('#bookId').val('');
+    $('#title,#author,#year').val('');
+    $('#status').val('Disponueshëm');
+  });
+
+  $(document).on('click', '.edit', function(){
+    const id = $(this).data('id');
+    showLoading(true);
+    $.get(`${API_BASE}/${id}`).done(function(book){
+      $('#formTitle').text('Përditëso libër');
+      $('#bookId').val(book.id);
+      $('#title').val(book.title);
+      $('#author').val(book.author);
+      $('#year').val(book.year);
+      $('#status').val(book.status);
+      $('#bookForm').show();
+    }).fail(logError).always(()=> showLoading(false));
+  });
+
+  $('#saveBook').click(function(){
+    const id = $('#bookId').val();
+    const payload = {
+      title: $('#title').val().trim(),
+      author: $('#author').val().trim(),
+      year: parseInt($('#year').val()) || null,
+      status: $('#status').val()
+    };
+    if (!payload.title || !payload.author) { alert('Plotëso titullin dhe autorin.'); return; }
+
+    showLoading(true);
+    if (id) {
+      $.ajax({
+        url: `${API_BASE}/${id}`,
+        method: 'PUT',
+        contentType: 'application/json',
+        data: JSON.stringify(payload),
+        dataType: 'json'
+      }).done(()=> { $('#bookForm').hide(); loadBooks(); })
+        .fail(logError)
+        .always(()=> showLoading(false));
+    } else {
+      $.ajax({
+        url: API_BASE,
+        method: 'POST',
+        contentType: 'application/json',
+        data: JSON.stringify(payload),
+        dataType: 'json'
+      }).done(()=> { $('#bookForm').hide(); loadBooks(); })
+        .fail(logError)
+        .always(()=> showLoading(false));
+    }
+  });
+
+  $(document).on('click', '.delete', function(){
+    const id = $(this).data('id');
+    if(!confirm('A jeni të sigurt që doni të fshini këtë libër?')) return;
+    showLoading(true);
+    $.ajax({ url: `${API_BASE}/${id}`, method: 'DELETE' })
+      .done(()=> loadBooks())
+      .fail(logError)
+      .always(()=> showLoading(false));
+  });
+
+  $('#cancel').click(()=> $('#bookForm').hide());
+});
+</script>
+</body>
+</html>
