@@ -5,20 +5,16 @@ const jsonServer = require('json-server');
 const app = express();
 const PORT = process.env.PORT || 3000;
 
-// 1) Shërbe front-end nga folderi public
+// 1) Frontend static files
 app.use(express.static(path.join(__dirname, 'public')));
 
-// 2) json-server mbi db.json
+// 2) API me json-server
 const router = jsonServer.router(path.join(__dirname, 'db.json'));
-const middlewares = jsonServer.defaults({ static: false });
-app.use('/api', middlewares);
 app.use('/api', router);
 
-// 3) fallback për SPA
+// 3) SPA fallback
 app.get('*', (req, res) => {
   res.sendFile(path.join(__dirname, 'public', 'index.html'));
 });
 
-app.listen(PORT, () => {
-  console.log(`Server running on port ${PORT}`);
-});
+app.listen(PORT, () => console.log(`Server running on port ${PORT}`));
